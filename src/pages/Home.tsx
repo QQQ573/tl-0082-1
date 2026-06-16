@@ -5,19 +5,25 @@ import {
   Trophy,
   Sparkles,
   Github,
+  MapPin,
 } from "lucide-react";
 import { FileUploadPanel } from "@/components/FileUploadPanel";
 import { AuditTable } from "@/components/AuditTable";
 import { SummaryPage } from "@/components/SummaryPage";
+import { RegionalInsight } from "@/components/RegionalInsight";
 import { cn } from "@/lib/utils";
 import { useAuditStore } from "@/store/useAuditStore";
 
-type TabKey = "audit" | "summary";
+type TabKey = "audit" | "region" | "summary";
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<TabKey>("audit");
   const { auditReady, getOverallStats } = useAuditStore();
   const overall = auditReady ? getOverallStats() : null;
+
+  const handleDrillDown = () => {
+    setActiveTab("audit");
+  };
 
   const tabs = [
     {
@@ -27,6 +33,11 @@ export default function Home() {
       badge: overall?.pendingViolations
         ? { count: overall.pendingViolations, tone: "violation" as const }
         : undefined,
+    },
+    {
+      key: "region" as const,
+      label: "区域洞察",
+      icon: <MapPin className="w-4 h-4" />,
     },
     {
       key: "summary" as const,
@@ -53,7 +64,7 @@ export default function Home() {
                   </span>
                 </h1>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  总部指导价 × 门店上报价 · 自动稽核 · 促销备案管理
+                  总部指导价 × 门店上报价 · 区域下钻 · 快照对比
                 </p>
               </div>
             </div>
@@ -112,7 +123,9 @@ export default function Home() {
         )}
 
         <div className="pb-8">
-          {activeTab === "audit" ? <AuditTable /> : <SummaryPage />}
+          {activeTab === "audit" && <AuditTable />}
+          {activeTab === "region" && <RegionalInsight onDrillDown={handleDrillDown} />}
+          {activeTab === "summary" && <SummaryPage />}
         </div>
       </main>
 

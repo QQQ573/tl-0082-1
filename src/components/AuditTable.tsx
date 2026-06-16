@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { AlertTriangle, FileCheck, Ban, Info, Building2, Tag } from "lucide-react";
+import { useMemo, useState, useEffect, useRef } from "react";
+import { AlertTriangle, FileCheck, Ban, Info, Building2, Tag, Filter } from "lucide-react";
 import { useAuditStore } from "@/store/useAuditStore";
 import type { AuditCell, CellStatus } from "@/types";
 import { cn } from "@/lib/utils";
@@ -107,23 +107,74 @@ function StoreColumnHeader({ storeName, storeIdx }: StatsLegendProps) {
 }
 
 export function AuditTable() {
-  const { auditReady, auditMatrix, skuList, storeList, floatPercentage } = useAuditStore();
+  const {
+    auditReady,
+    auditMatrix,
+    skuList,
+    storeList,
+    floatPercentage,
+    regionFilter,
+    setRegionFilter,
+    resetRegionFilter,
+    getFilteredStoreIndices,
+    getProvinceList,
+    getCityList,
+    getBrandList,
+    scrollToStore,
+    clearScrollToStore,
+    replaySnapshot,
+  } = useAuditStore();
   const [selectedCell, setSelectedCell] = useState<AuditCell | null>(null);
   const [filter, setFilter] = useState<"all" | "violation" | "filed">("all");
+  const [highlightedStore, setHighlightedStore] = useState<string | null>(null);
+  const tableRef = useRef<HTMLDivElement>(null);
+
+  const filteredStoreIndices = useMemo(
+    () => getFilteredStoreIndices(),
+    [storeList, regionFilter, getFilteredStoreIndices]
+  );
+
+  const displayStoreIndices = filteredStoreIndices;
+
+  const provinces = useMemo(() => getProvinceList(), [auditReady, getProvinceList]);
+  const cities = useMemo(
+    () =>
+      regionFilter.province !== "全部"
+        ? getCityList(regionFilter.province)
+        : [],
+    [regionFilter.province, getCityList]
+  );
+  const brands = useMemo(() => getBrandList(), [auditReady, getBrandList]);
+
+  useEffect(() => {
+    if (!scrollToStore || !tableRef.current) return;
+    const col = tableRef.current.querySelector(`[data-store="${scrollToStore}"]`);
+    if (col) {
+      col.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+      setHighlightedStore(scrollToStore);
+      clearScrollToStore();
+      setTimeout(() => setHighlightedStore(null), 2500);
+    }
+  }, [scrollToStore, displayStoreIndices, clearScrollToStore]);
 
   const displaySkuRows = useMemo(() => {
-    if (filter === "all") return skuList.map((_, idx) => idx);
-    return skuList
-      .map((_, skuIdx) => skuIdx)
-      .filter((skuIdx) => {
-        for (let j = 0; j < storeList.length; j++) {
-          const cell = auditMatrix[skuIdx]?.[j];
-          if (filter === "violation" && cell?.status === "violation") return true;
-          if (filter === "filed" && cell?.status === "filed") return true;
-        }
-        return false;
-      });
-  }, [skuList, storeList, auditMatrix, filter]);
+    let skuIndices = skuList.map((_, idx) => idx);
+
+    if (regionFilter.brand !== "全部") {
+      skuIndices = skuIndices.filter((idx) => skuList[idx].brand === regionFilter.brand);
+    }
+
+    if (filter === "all") return skuIndices;
+
+    return skuIndices.filter((skuIdx) => {
+      for (const storeIdx of displayStoreIndices) {
+        const cell = auditMatrix[skuIdx]?.[storeIdx];
+        if (filter === "violation" && cell?.status === "violation") return true;
+        if (filter === "filed" && cell?.status === "filed") return true;
+      }
+      return false;
+    });
+  }, [skuList, auditMatrix, filter, regionFilter.brand, displayStoreIndices]);
 
   if (!auditReady) {
     return (
@@ -153,7 +204,7 @@ export function AuditTable() {
                 {skuList.length} SKUs
               </span>
               <span className="px-2 py-0.5 rounded bg-slate-100 font-mono">
-                × {storeList.length} 门店
+                × {displayStoreIndices.length}/{storeList.length} 门店
               </span>
               <span className="px-2 py-0.5 rounded bg-primary-100 text-primary-700 font-semibold font-mono">
                 ±{floatPercentage}%
@@ -194,7 +245,68 @@ export function AuditTable() {
           </div>
         </div>
 
-        <div className="overflow-auto max-h-[calc(100vh-480px)]">
+        <div className="px-6 py-3 border-b border-slate-100 bg-white flex flex-wrap items-center gap-3">
+          <span className="text-xs font-semibold text-slate-600 flex items-center gap-1">
+            <Filter className="w-3.5 h-3.5" />
+            区域筛选
+          </span>
+          <select
+            value={regionFilter.province}
+            onChange={(e) =>
+              setRegionFilter({ province: e.target.value, city: "全部" })
+            }
+            className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50"
+          >
+            <option value="全部">全部省份</option>
+            {provinces.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+          <select
+            value={regionFilter.city}
+            onChange={(e) => setRegionFilter({ city: e.target.value })}
+            disabled={regionFilter.province === "全部"}
+            className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 disabled:opacity-40"
+          >
+            <option value="全部">全部城市</option>
+            {cities.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <select
+            value={regionFilter.brand}
+            onChange={(e) => setRegionFilter({ brand: e.target.value })}
+            className="text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50"
+          >
+            <option value="全部">全部品牌</option>
+            {brands.map((b) => (
+              <option key={b} value={b}>
+                {b}
+              </option>
+            ))}
+          </select>
+          {(regionFilter.province !== "全部" ||
+            regionFilter.city !== "全部" ||
+            regionFilter.brand !== "全部") && (
+            <button
+              onClick={resetRegionFilter}
+              className="text-[11px] text-primary-600 hover:text-primary-800"
+            >
+              重置筛选
+            </button>
+          )}
+          {replaySnapshot && (
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-medium">
+              快照回放：{replaySnapshot.label}
+            </span>
+          )}
+        </div>
+
+        <div ref={tableRef} className="overflow-auto max-h-[calc(100vh-520px)]">
           <table className="w-full border-collapse" style={{ tableLayout: "fixed" }}>
             <thead className="sticky top-0 z-30">
               <tr>
@@ -209,14 +321,22 @@ export function AuditTable() {
                     </span>
                   </div>
                 </th>
-                {storeList.map((store, j) => (
-                  <th
-                    key={store + j}
-                    className="bg-slate-100 border-b border-r border-slate-200 align-top min-w-[120px] w-[120px] last:border-r-0"
-                  >
-                    <StoreColumnHeader storeName={store} storeIdx={j} />
-                  </th>
-                ))}
+                {displayStoreIndices.map((j) => {
+                  const store = storeList[j];
+                  const isHighlighted = highlightedStore === store;
+                  return (
+                    <th
+                      key={store + j}
+                      data-store={store}
+                      className={cn(
+                        "bg-slate-100 border-b border-r border-slate-200 align-top min-w-[120px] w-[120px] last:border-r-0 transition-all duration-300",
+                        isHighlighted && "ring-2 ring-inset ring-primary-500 bg-primary-50 animate-pulse"
+                      )}
+                    >
+                      <StoreColumnHeader storeName={store} storeIdx={j} />
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
 
@@ -243,7 +363,7 @@ export function AuditTable() {
                         </p>
                       </div>
                     </td>
-                    {storeList.map((_store, storeIdx) => {
+                    {displayStoreIndices.map((storeIdx) => {
                       const cell = auditMatrix[skuIdx]?.[storeIdx];
                       if (!cell) return <td key={storeIdx} />;
 

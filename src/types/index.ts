@@ -34,6 +34,13 @@ export interface SkuKey {
   guidePrice: number;
 }
 
+export interface StoreMeta {
+  storeName: string;
+  storeCode: string;
+  province: string;
+  city: string;
+}
+
 export interface StoreStats {
   storeName: string;
   totalSkus: number;
@@ -43,6 +50,8 @@ export interface StoreStats {
   missingCount: number;
   complianceRate: number;
   pureComplianceRate: number;
+  province?: string;
+  city?: string;
 }
 
 export interface SkuStats {
@@ -69,4 +78,79 @@ export interface OverallStats {
   missingCount: number;
   overallComplianceRate: number;
   pendingViolations: number;
+}
+
+export interface ProvinceStats {
+  province: string;
+  storeCount: number;
+  cityCount: number;
+  compliantCount: number;
+  violationCount: number;
+  filedCount: number;
+  missingCount: number;
+  complianceRate: number;
+  pendingViolations: number;
+}
+
+export interface CityStats {
+  province: string;
+  city: string;
+  storeCount: number;
+  storeNames?: string[];
+  totalSkus?: number;
+  compliantCount: number;
+  violationCount: number;
+  filedCount: number;
+  missingCount: number;
+  complianceRate: number;
+  pendingViolations: number;
+}
+
+export interface RegionFilters {
+  province: string | null;
+  city: string | null;
+  brand: string | null;
+}
+
+export interface RegionFilter {
+  province: string;
+  city: string;
+  brand: string;
+}
+
+export interface SnapshotCell {
+  storeName: string;
+  brand: string;
+  sku: string;
+  guidePrice: number;
+  actualPrice: number | null;
+  deviation: number | null;
+  status: CellStatus;
+  filingNo: string | null;
+}
+
+export interface AuditSnapshot {
+  id: string;
+  label: string;
+  timestamp: number;
+  floatPercentage: number;
+  overallStats: OverallStats;
+  storeStats: StoreStats[];
+  cells: SnapshotCell[];
+}
+
+export type DiffType = "resolved" | "new_violation" | "new_filed" | "persistent";
+
+export interface SnapshotDiffItem {
+  storeName: string;
+  brand: string;
+  sku: string;
+  guidePrice: number;
+  statusA: CellStatus;
+  statusB: CellStatus;
+  priceA: number | null;
+  priceB: number | null;
+  deviationA: number | null;
+  deviationB: number | null;
+  diffType: DiffType;
 }

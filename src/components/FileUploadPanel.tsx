@@ -9,6 +9,7 @@ import {
   SAMPLE_STORE_CSV,
 } from "@/utils/csvParser";
 import { cn } from "@/lib/utils";
+import { SnapshotPanel } from "@/components/SnapshotPanel";
 
 type UploadType = "guide" | "store";
 
@@ -343,6 +344,8 @@ export function FileUploadPanel() {
           </button>
         </div>
       </div>
+
+      <SnapshotPanel />
     </div>
   );
 }
