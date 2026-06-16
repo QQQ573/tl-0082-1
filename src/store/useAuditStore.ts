@@ -14,6 +14,8 @@ import type {
   CityStats,
   RegionFilter,
   AuditSnapshot,
+  ExportViolationRow,
+  ExportFullRow,
 } from "@/types";
 import {
   loadSnapshots,
@@ -134,6 +136,9 @@ interface AuditState {
   getProvinceList: () => string[];
   getCityList: (province: string) => string[];
   getBrandList: () => string[];
+  getRegionLabel: () => string;
+  getExportViolationData: (includeFiled: boolean, applyFilter: boolean) => ExportViolationRow[];
+  getExportFullData: (includeCompliant: boolean, includeMissing: boolean, applyFilter: boolean) => ExportFullRow[];
 }
 
 const defaultRegionFilter: RegionFilter = {
@@ -591,5 +596,102 @@ export const useAuditStore = create<AuditState>((set, get) => ({
   getBrandList: () => {
     const { skuList } = get();
     return [...new Set(skuList.map((s) => s.brand))].sort();
+  },
+
+  getRegionLabel: () => {
+    const { regionFilter } = get();
+    const parts: string[] = [];
+    if (regionFilter.province !== "全部") parts.push(regionFilter.province);
+    if (regionFilter.city !== "全部") parts.push(regionFilter.city);
+    if (regionFilter.brand !== "全部") parts.push(regionFilter.brand);
+    return parts.join("-");
+  },
+
+  getExportViolationData: (includeFiled, applyFilter) => {
+    const { auditMatrix, storeMetaMap, storeList, regionFilter } = get();
+    if (!auditMatrix.length) return [];
+
+    const rows: ExportViolationRow[] = [];
+    const filteredIndices = applyFilter ? get().getFilteredStoreIndices() : storeList.map((_, i) => i);
+
+    for (const storeIdx of filteredIndices) {
+      const storeName = storeList[storeIdx];
+      const meta = storeMetaMap[storeName];
+      if (!meta) continue;
+
+      for (let skuIdx = 0; skuIdx < auditMatrix.length; skuIdx++) {
+        const cell = auditMatrix[skuIdx][storeIdx];
+        if (!cell) continue;
+
+        const isViolation = cell.status === "violation";
+        const isFiled = cell.status === "filed";
+
+        if (!isViolation && !(includeFiled && isFiled)) continue;
+
+        if (applyFilter && regionFilter.brand !== "全部" && cell.brand !== regionFilter.brand) continue;
+
+        rows.push({
+          province: meta.province,
+          city: meta.city,
+          storeName: cell.storeName,
+          storeCode: meta.storeCode,
+          brand: cell.brand,
+          sku: cell.sku,
+          guidePrice: cell.guidePrice,
+          actualPrice: cell.actualPrice,
+          deviation: cell.deviation,
+          status: cell.status,
+          isFiled: cell.status === "filed",
+          filingNo: cell.filingNo,
+        });
+      }
+    }
+
+    return rows;
+  },
+
+  getExportFullData: (includeCompliant, includeMissing, applyFilter) => {
+    const { auditMatrix, storeMetaMap, storeList, regionFilter } = get();
+    if (!auditMatrix.length) return [];
+
+    const rows: ExportFullRow[] = [];
+    const filteredIndices = applyFilter ? get().getFilteredStoreIndices() : storeList.map((_, i) => i);
+
+    for (const storeIdx of filteredIndices) {
+      const storeName = storeList[storeIdx];
+      const meta = storeMetaMap[storeName];
+      if (!meta) continue;
+
+      for (let skuIdx = 0; skuIdx < auditMatrix.length; skuIdx++) {
+        const cell = auditMatrix[skuIdx][storeIdx];
+        if (!cell) continue;
+
+        if (applyFilter && regionFilter.brand !== "全部" && cell.brand !== regionFilter.brand) continue;
+
+        const isViolation = cell.status === "violation";
+        const isFiled = cell.status === "filed";
+        const isCompliant = cell.status === "compliant";
+        const isMissing = cell.status === "missing";
+
+        if (!isViolation && !isFiled && !(includeCompliant && isCompliant) && !(includeMissing && isMissing)) continue;
+
+        rows.push({
+          province: meta.province,
+          city: meta.city,
+          storeName: cell.storeName,
+          storeCode: meta.storeCode,
+          brand: cell.brand,
+          sku: cell.sku,
+          guidePrice: cell.guidePrice,
+          actualPrice: cell.actualPrice,
+          deviation: cell.deviation,
+          status: cell.status,
+          isFiled: cell.status === "filed",
+          filingNo: cell.filingNo,
+        });
+      }
+    }
+
+    return rows;
   },
 }));

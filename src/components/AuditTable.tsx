@@ -1,9 +1,16 @@
 import { useMemo, useState, useEffect, useRef } from "react";
-import { AlertTriangle, FileCheck, Ban, Info, Building2, Tag, Filter } from "lucide-react";
+import { AlertTriangle, FileCheck, Ban, Info, Building2, Tag, Filter, Download, FileSpreadsheet, ChevronDown, X } from "lucide-react";
 import { useAuditStore } from "@/store/useAuditStore";
 import type { AuditCell, CellStatus } from "@/types";
 import { cn } from "@/lib/utils";
 import { FilingModal } from "./FilingModal";
+import {
+  generateViolationCSV,
+  generateFullCSV,
+  downloadCSV,
+  generateViolationFilename,
+  generateFullFilename,
+} from "@/utils/exportUtils";
 
 interface CellBgProps {
   status: CellStatus;
@@ -123,11 +130,22 @@ export function AuditTable() {
     scrollToStore,
     clearScrollToStore,
     replaySnapshot,
+    getRegionLabel,
+    getExportViolationData,
+    getExportFullData,
   } = useAuditStore();
   const [selectedCell, setSelectedCell] = useState<AuditCell | null>(null);
   const [filter, setFilter] = useState<"all" | "violation" | "filed">("all");
   const [highlightedStore, setHighlightedStore] = useState<string | null>(null);
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const [showExportModal, setShowExportModal] = useState(false);
+  const [exportType, setExportType] = useState<"violations" | "full">("violations");
+  const [exportIncludeFiled, setExportIncludeFiled] = useState(true);
+  const [exportIncludeCompliant, setExportIncludeCompliant] = useState(false);
+  const [exportIncludeMissing, setExportIncludeMissing] = useState(false);
+  const [exportApplyFilter, setExportApplyFilter] = useState(false);
   const tableRef = useRef<HTMLDivElement>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
 
   const filteredStoreIndices = useMemo(
     () => getFilteredStoreIndices(),
@@ -156,6 +174,87 @@ export function AuditTable() {
       setTimeout(() => setHighlightedStore(null), 2500);
     }
   }, [scrollToStore, displayStoreIndices, clearScrollToStore]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (
+        exportMenuRef.current &&
+        !exportMenuRef.current.contains(e.target as Node)
+      ) {
+        setShowExportMenu(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const handleQuickExportViolations = () => {
+    const rows = getExportViolationData(true, false);
+    const csv = generateViolationCSV(rows);
+    const filename = generateViolationFilename("");
+    downloadCSV(csv, filename);
+    setShowExportMenu(false);
+  };
+
+  const handleQuickExportFull = () => {
+    const rows = getExportFullData(true, true, false);
+    const csv = generateFullCSV(rows);
+    const filename = generateFullFilename("");
+    downloadCSV(csv, filename);
+    setShowExportMenu(false);
+  };
+
+  const openExportModal = (type: "violations" | "full") => {
+    setExportType(type);
+    if (type === "violations") {
+      setExportIncludeFiled(true);
+    } else {
+      setExportIncludeCompliant(true);
+      setExportIncludeMissing(true);
+    }
+    setExportApplyFilter(false);
+    setShowExportModal(true);
+    setShowExportMenu(false);
+  };
+
+  const handleExport = () => {
+    const regionLabel = exportApplyFilter ? getRegionLabel() : "";
+    if (exportType === "violations") {
+      const rows = getExportViolationData(exportIncludeFiled, exportApplyFilter);
+      const csv = generateViolationCSV(rows);
+      const filename = generateViolationFilename(regionLabel);
+      downloadCSV(csv, filename);
+    } else {
+      const rows = getExportFullData(
+        exportIncludeCompliant,
+        exportIncludeMissing,
+        exportApplyFilter
+      );
+      const csv = generateFullCSV(rows);
+      const filename = generateFullFilename(regionLabel);
+      downloadCSV(csv, filename);
+    }
+    setShowExportModal(false);
+  };
+
+  const previewCount = useMemo(() => {
+    if (exportType === "violations") {
+      return getExportViolationData(exportIncludeFiled, exportApplyFilter).length;
+    }
+    return getExportFullData(
+      exportIncludeCompliant,
+      exportIncludeMissing,
+      exportApplyFilter
+    ).length;
+  }, [
+    exportType,
+    exportIncludeFiled,
+    exportIncludeCompliant,
+    exportIncludeMissing,
+    exportApplyFilter,
+    getExportViolationData,
+    getExportFullData,
+  ]);
 
   const displaySkuRows = useMemo(() => {
     let skuIndices = skuList.map((_, idx) => idx);
@@ -241,6 +340,75 @@ export function AuditTable() {
               <LegendDot colorClass="bg-violation-100 border-violation-300" label="违规" />
               <LegendDot colorClass="bg-filed-100 border-filed-300" label="已备案" />
               <LegendDot colorClass="bg-slate-50 border-slate-200" label="未上报" />
+            </div>
+
+            <div className="relative" ref={exportMenuRef}>
+              <button
+                onClick={() => setShowExportMenu(!showExportMenu)}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-gradient-to-r from-primary-500 to-primary-600 text-white hover:from-primary-600 hover:to-primary-700 shadow-sm transition-all"
+              >
+                <Download className="w-3.5 h-3.5" />
+                导出结果
+                <ChevronDown className={cn("w-3.5 h-3.5 transition-transform", showExportMenu && "rotate-180")} />
+              </button>
+
+              {showExportMenu && (
+                <div className="absolute right-0 top-full mt-1 w-64 bg-white rounded-xl shadow-xl border border-slate-200 py-1.5 z-50 overflow-hidden">
+                  <button
+                    onClick={handleQuickExportViolations}
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-slate-50 transition-colors"
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-violation-50 flex items-center justify-center">
+                      <AlertTriangle className="w-4 h-4 text-violation-600" />
+                    </div>
+                    <div className="flex-1">
+                      <div className="text-sm font-medium text-slate-800">快速导出 · 违规清单</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">含违规+已备案，全量数据</div>
+                    </div>
+                  </button>
+
+                  <button
+                    onClick={handleQuickExportFull}
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-slate-50 transition-colors"
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-primary-50 flex items-center justify-center">
+                      <FileSpreadsheet className="w-4 h-4 text-primary-600" />
+                    </div>
+                    <div className="flex-1">
+                      <div className="text-sm font-medium text-slate-800">快速导出 · 全量明细</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">含全部状态，全量数据</div>
+                    </div>
+                  </button>
+
+                  <div className="my-1 border-t border-slate-100" />
+
+                  <button
+                    onClick={() => openExportModal("violations")}
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-slate-50 transition-colors"
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center">
+                      <Info className="w-4 h-4 text-slate-600" />
+                    </div>
+                    <div className="flex-1">
+                      <div className="text-sm font-medium text-slate-800">自定义导出 · 违规清单</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">可筛选状态、按区域导出</div>
+                    </div>
+                  </button>
+
+                  <button
+                    onClick={() => openExportModal("full")}
+                    className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-slate-50 transition-colors"
+                  >
+                    <div className="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center">
+                      <Info className="w-4 h-4 text-slate-600" />
+                    </div>
+                    <div className="flex-1">
+                      <div className="text-sm font-medium text-slate-800">自定义导出 · 全量明细</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">可筛选状态、按区域导出</div>
+                    </div>
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -449,6 +617,198 @@ export function AuditTable() {
           </span>
         </div>
       </div>
+
+      {showExportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 bg-gradient-to-r from-primary-50 to-primary-100/50 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold text-slate-800 flex items-center gap-2">
+                  <Download className="w-4.5 h-4.5 text-primary-600" />
+                  导出稽核结果
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {exportType === "violations" ? "导出违规清单，用于线下整改闭环" : "导出全量明细，用于存档留痕"}
+                </p>
+              </div>
+              <button
+                onClick={() => setShowExportModal(false)}
+                className="p-1.5 rounded-lg hover:bg-white/60 transition-colors"
+              >
+                <X className="w-4.5 h-4.5 text-slate-500" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-5">
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setExportType("violations")}
+                  className={cn(
+                    "flex-1 p-3 rounded-xl border-2 text-left transition-all",
+                    exportType === "violations"
+                      ? "border-primary-500 bg-primary-50"
+                      : "border-slate-200 hover:border-slate-300"
+                  )}
+                >
+                  <div className="flex items-center gap-2 mb-1">
+                    <AlertTriangle
+                      className={cn(
+                        "w-4 h-4",
+                        exportType === "violations" ? "text-violation-600" : "text-slate-400"
+                      )}
+                    />
+                    <span
+                      className={cn(
+                        "text-sm font-semibold",
+                        exportType === "violations" ? "text-slate-800" : "text-slate-500"
+                      )}
+                    >
+                      违规清单
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500">仅违规 + 已备案数据</p>
+                </button>
+
+                <button
+                  onClick={() => setExportType("full")}
+                  className={cn(
+                    "flex-1 p-3 rounded-xl border-2 text-left transition-all",
+                    exportType === "full"
+                      ? "border-primary-500 bg-primary-50"
+                      : "border-slate-200 hover:border-slate-300"
+                  )}
+                >
+                  <div className="flex items-center gap-2 mb-1">
+                    <FileSpreadsheet
+                      className={cn(
+                        "w-4 h-4",
+                        exportType === "full" ? "text-primary-600" : "text-slate-400"
+                      )}
+                    />
+                    <span
+                      className={cn(
+                        "text-sm font-semibold",
+                        exportType === "full" ? "text-slate-800" : "text-slate-500"
+                      )}
+                    >
+                      全量明细
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500">含全部状态数据</p>
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <p className="text-xs font-semibold text-slate-700">包含内容</p>
+
+                {exportType === "violations" ? (
+                  <label className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer hover:bg-slate-100 transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={exportIncludeFiled}
+                      onChange={(e) => setExportIncludeFiled(e.target.checked)}
+                      className="w-4 h-4 rounded text-primary-600 focus:ring-primary-500"
+                    />
+                    <div className="flex-1">
+                      <div className="text-sm font-medium text-slate-800">包含已备案</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">同时导出已登记促销备案的记录</div>
+                    </div>
+                    <div className="w-4 h-4 rounded bg-filed-100 border-2 border-filed-300" />
+                  </label>
+                ) : (
+                  <>
+                    <label className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer hover:bg-slate-100 transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={exportIncludeCompliant}
+                        onChange={(e) => setExportIncludeCompliant(e.target.checked)}
+                        className="w-4 h-4 rounded text-primary-600 focus:ring-primary-500"
+                      />
+                      <div className="flex-1">
+                        <div className="text-sm font-medium text-slate-800">包含合规</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">导出价格在浮动范围内的合规记录</div>
+                      </div>
+                      <div className="w-4 h-4 rounded bg-white border-2 border-slate-200" />
+                    </label>
+                    <label className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer hover:bg-slate-100 transition-colors">
+                      <input
+                        type="checkbox"
+                        checked={exportIncludeMissing}
+                        onChange={(e) => setExportIncludeMissing(e.target.checked)}
+                        className="w-4 h-4 rounded text-primary-600 focus:ring-primary-500"
+                      />
+                      <div className="flex-1">
+                        <div className="text-sm font-medium text-slate-800">包含未上报</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">导出门店未上报价格的记录</div>
+                      </div>
+                      <div className="w-4 h-4 rounded bg-slate-50 border-2 border-slate-200" />
+                    </label>
+                  </>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <p className="text-xs font-semibold text-slate-700">数据范围</p>
+                <label className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer hover:bg-slate-100 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={exportApplyFilter}
+                    onChange={(e) => setExportApplyFilter(e.target.checked)}
+                    className="w-4 h-4 rounded text-primary-600 focus:ring-primary-500"
+                  />
+                  <div className="flex-1">
+                    <div className="text-sm font-medium text-slate-800">应用当前区域筛选</div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      {regionFilter.province === "全部" &&
+                      regionFilter.city === "全部" &&
+                      regionFilter.brand === "全部"
+                        ? "当前未设置筛选条件，将导出全部数据"
+                        : `仅导出：${[
+                            regionFilter.province !== "全部" ? regionFilter.province : "",
+                            regionFilter.city !== "全部" ? regionFilter.city : "",
+                            regionFilter.brand !== "全部" ? regionFilter.brand : "",
+                          ]
+                            .filter(Boolean)
+                            .join(" / ")}`}
+                    </div>
+                  </div>
+                  <Filter className="w-4 h-4 text-primary-500" />
+                </label>
+              </div>
+
+              <div className="p-4 rounded-xl bg-gradient-to-r from-primary-50 to-primary-100/50 border border-primary-200">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm text-slate-700">预计导出</span>
+                  <span className="text-xl font-bold text-primary-700 tabular-nums">
+                    {previewCount} <span className="text-sm font-normal text-slate-600">条记录</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="px-6 py-4 border-t border-slate-100 bg-slate-50/50 flex gap-3">
+              <button
+                onClick={() => setShowExportModal(false)}
+                className="flex-1 px-4 py-2.5 rounded-xl text-sm font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 transition-colors"
+              >
+                取消
+              </button>
+              <button
+                onClick={handleExport}
+                disabled={previewCount === 0}
+                className={cn(
+                  "flex-1 px-4 py-2.5 rounded-xl text-sm font-semibold text-white transition-all",
+                  previewCount === 0
+                    ? "bg-slate-300 cursor-not-allowed"
+                    : "bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 shadow-md shadow-primary-500/25 hover:shadow-lg"
+                )}
+              >
+                确认导出
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <FilingModal cell={selectedCell} onClose={() => setSelectedCell(null)} />
     </>

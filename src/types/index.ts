@@ -154,3 +154,29 @@ export interface SnapshotDiffItem {
   deviationB: number | null;
   diffType: DiffType;
 }
+
+export interface ExportViolationRow {
+  province: string;
+  city: string;
+  storeName: string;
+  storeCode: string;
+  brand: string;
+  sku: string;
+  guidePrice: number;
+  actualPrice: number | null;
+  deviation: number | null;
+  status: CellStatus;
+  isFiled: boolean;
+  filingNo: string | null;
+}
+
+export interface ExportFullRow extends ExportViolationRow {
+}
+
+export interface ExportOptions {
+  type: "violations" | "full";
+  includeFiled: boolean;
+  includeCompliant: boolean;
+  includeMissing: boolean;
+  applyRegionFilter: boolean;
+}
